@@ -18,7 +18,10 @@ func Arguments(ad *classad.ClassAd) ([]string, error) {
 		return SplitArgsV2(raw)
 	}
 	if raw, ok := ad.EvaluateAttrString("Args"); ok {
-		return strings.Fields(raw), nil
+		// V1: split on the whitespace HTCondor recognizes, and only that.
+		return strings.FieldsFunc(raw, func(r rune) bool {
+			return r == ' ' || r == '\t' || r == '\r' || r == '\n'
+		}), nil
 	}
 	return nil, nil
 }
@@ -119,31 +122,38 @@ func StringList(s string) []string {
 }
 
 // Remaps parses TransferOutputRemaps ("src = dst; src2 = dst2"). A
-// backslash escapes the next character, as in HTCondor's remap syntax.
+// backslash escapes the next character, so a name may contain ';' or '='.
 func Remaps(s string) map[string]string {
 	out := map[string]string{}
-	var entries []string
-	var cur strings.Builder
+	var src, cur strings.Builder
+	inDst := false
+	flush := func() {
+		if inDst {
+			a, b := strings.TrimSpace(src.String()), strings.TrimSpace(cur.String())
+			if a != "" && b != "" {
+				out[a] = b
+			}
+		}
+		src.Reset()
+		cur.Reset()
+		inDst = false
+	}
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
 		case c == '\\' && i+1 < len(s):
 			i++
 			cur.WriteByte(s[i])
 		case c == ';':
-			entries = append(entries, cur.String())
+			flush()
+		case c == '=' && !inDst:
+			src.WriteString(cur.String())
 			cur.Reset()
+			inDst = true
 		default:
 			cur.WriteByte(c)
 		}
 	}
-	entries = append(entries, cur.String())
-	for _, e := range entries {
-		src, dst, ok := strings.Cut(e, "=")
-		src, dst = strings.TrimSpace(src), strings.TrimSpace(dst)
-		if ok && src != "" && dst != "" {
-			out[src] = dst
-		}
-	}
+	flush()
 	return out
 }
 

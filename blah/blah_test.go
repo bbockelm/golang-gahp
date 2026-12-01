@@ -29,6 +29,9 @@ func (f *fakeBackend) Submit(ctx context.Context, ad *classad.ClassAd) (string, 
 	if cmd, _ := ad.EvaluateAttrString("Cmd"); cmd == "/fail" {
 		return "", Errorf(7, "cannot run %s", cmd)
 	}
+	if cmd, _ := ad.EvaluateAttrString("Cmd"); cmd == "/huge" {
+		return "", errors.New(strings.Repeat("x", 1<<20))
+	}
 	if cmd, _ := ad.EvaluateAttrString("Cmd"); cmd == "/panic" {
 		panic("boom")
 	}
@@ -259,4 +262,23 @@ func TestClientRoundTrip(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// The gridmanager ASSERTs on an argument longer than its 500 KB buffer.
+func TestErrorTextIsCapped(t *testing.T) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	srv := NewServer(&fakeBackend{}, Options{})
+	go func() { _ = srv.Serve(context.Background(), inR, outW); outW.Close() }()
+	gc, err := client.New(context.Background(), outR, inW, client.Options{PollInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad, _ := classad.Parse(`[Cmd = "/huge"; gridtype = "fake"]`)
+	_, err = (&Client{gc}).Submit(context.Background(), ad)
+	var be *Error
+	if !errors.As(err, &be) || len(be.Msg) > MaxErrorText {
+		t.Fatalf("error length %d: %v", len(be.Msg), err)
+	}
+	_ = gc.Close()
 }

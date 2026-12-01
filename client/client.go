@@ -27,6 +27,11 @@ type Client struct {
 	// syncMu serializes request/response exchanges: a GAHP answers
 	// synchronous commands in order, one at a time.
 	syncMu  sync.Mutex
+	// discard counts replies still owed to callers that gave up (their
+	// context ended). They are read and dropped before the next command,
+	// so a late reply is never taken as the answer to a later request.
+	// Guarded by syncMu.
+	discard int
 	replies chan []string
 	notify  chan struct{}
 	readErr error
@@ -197,11 +202,22 @@ func (c *Client) Command(ctx context.Context, args ...string) ([]string, error) 
 }
 
 func (c *Client) commandLocked(ctx context.Context, args ...string) ([]string, error) {
+	for c.discard > 0 {
+		r, err := c.readReply(ctx)
+		if err != nil {
+			return nil, err
+		}
+		c.log.Debug("gahp <- (discarded late reply)", "args", r)
+		c.discard--
+	}
 	c.log.Debug("gahp ->", "args", args)
 	if _, err := io.WriteString(c.w, wire.Join(args...)+"\n"); err != nil {
 		return nil, err
 	}
 	r, err := c.readReply(ctx)
+	if err != nil && ctx.Err() != nil {
+		c.discard++
+	}
 	c.log.Debug("gahp <-", "args", r, "err", err)
 	return r, err
 }
@@ -224,6 +240,9 @@ func (c *Client) Results(ctx context.Context) error {
 	for i := 0; i < n; i++ {
 		line, err := c.readReply(ctx)
 		if err != nil {
+			if ctx.Err() != nil {
+				c.discard += n - i
+			}
 			return err
 		}
 		c.deliver(line)

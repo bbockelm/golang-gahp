@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PelicanPlatform/classad/classad"
 
@@ -215,12 +216,29 @@ func simple(reqID string, err error) []string {
 	return []string{reqID, "0", noError}
 }
 
-// errText flattens an error for a result line. The gridmanager copies it
-// into HoldReason, which must not contain newlines.
+// MaxErrorText bounds an error message on a result line. The gridmanager
+// reads each argument into a fixed 500 KB buffer and ASSERTs if one is
+// longer, and it copies the message into HoldReason.
+const MaxErrorText = 2048
+
+// errText flattens an error for a result line: no newlines (HoldReason
+// cannot hold them) and at most MaxErrorText bytes.
 func errText(err error) string {
 	s := strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
 	if s == "" {
 		return "Unknown error"
 	}
-	return s
+	return Truncate(s, MaxErrorText)
+}
+
+// Truncate shortens s to at most n bytes, marking the cut.
+func Truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n - 3
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "..."
 }
