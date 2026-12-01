@@ -12,8 +12,8 @@ import (
 
 	"github.com/PelicanPlatform/classad/classad"
 
-	"github.com/htcondor/golang-gahp/client"
-	"github.com/htcondor/golang-gahp/server"
+	"github.com/bbockelm/golang-gahp/client"
+	"github.com/bbockelm/golang-gahp/server"
 )
 
 type fakeBackend struct {

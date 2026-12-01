@@ -1,4 +1,4 @@
-module github.com/htcondor/golang-gahp
+module github.com/bbockelm/golang-gahp
 
 go 1.26.0
 

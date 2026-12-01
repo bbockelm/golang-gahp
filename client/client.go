@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/htcondor/golang-gahp/wire"
+	"github.com/bbockelm/golang-gahp/wire"
 )
 
 // Client talks to one GAHP server. It is safe for concurrent use.
@@ -26,7 +26,7 @@ type Client struct {
 
 	// syncMu serializes request/response exchanges: a GAHP answers
 	// synchronous commands in order, one at a time.
-	syncMu  sync.Mutex
+	syncMu sync.Mutex
 	// discard counts replies still owed to callers that gave up (their
 	// context ended). They are read and dropped before the next command,
 	// so a late reply is never taken as the answer to a later request.

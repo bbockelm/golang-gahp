@@ -28,7 +28,7 @@ import (
 
 	"github.com/PelicanPlatform/classad/classad"
 
-	"github.com/htcondor/golang-gahp/server"
+	"github.com/bbockelm/golang-gahp/server"
 )
 
 // HTCondor JobStatus values reported in BLAH_JOB_STATUS.

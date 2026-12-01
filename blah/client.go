@@ -7,8 +7,8 @@ import (
 
 	"github.com/PelicanPlatform/classad/classad"
 
-	"github.com/htcondor/golang-gahp/client"
-	"github.com/htcondor/golang-gahp/wire"
+	"github.com/bbockelm/golang-gahp/client"
+	"github.com/bbockelm/golang-gahp/wire"
 )
 
 // Client issues BLAH commands through a GAHP client, parsing result lines

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/htcondor/golang-gahp/server"
+	"github.com/bbockelm/golang-gahp/server"
 )
 
 // A caller that gives up on a slow command must not leave its late reply to

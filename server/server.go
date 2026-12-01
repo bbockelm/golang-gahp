@@ -22,7 +22,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/htcondor/golang-gahp/wire"
+	"github.com/bbockelm/golang-gahp/wire"
 )
 
 // SyncHandler answers a synchronous command. args[0] is the command name.
