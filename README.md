@@ -19,3 +19,7 @@ err := srv.Serve(ctx, os.Stdin, os.Stdout)
 
 The blah dialect's wire output is pinned byte-for-byte against the blahp's
 (`blah/blah_test.go`, `TestTranscript`).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
