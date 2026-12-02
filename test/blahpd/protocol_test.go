@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -314,15 +315,39 @@ func TestAsyncMode(t *testing.T) {
 		rec(p.next()) // R
 		p.send("BLAH_PING 2 fakelrms")
 		rec(p.next()) // S
+		// One R per flush: ping 2's result, whenever it lands, owes none.
 		time.Sleep(500 * time.Millisecond)
 		select {
 		case extra := <-p.lines:
 			rec("unexpected: " + extra)
 		default:
 		}
-		p.send("RESULTS")
-		rec(p.next()) // S 2
-		res := []string{p.next(), p.next()}
+		// Collect both results however they are split across flushes. A
+		// RESULTS issued before ping 2 finished returns one, and ping 2
+		// then sends a fresh R (the flush re-armed it), which asks for the
+		// next RESULTS. Draining fully re-arms R for ping 3 below.
+		var res []string
+		for len(res) < 2 {
+			p.send("RESULTS")
+			line := p.next()
+			for strings.TrimRight(line, "\r") == "R" {
+				line = p.next()
+			}
+			n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimRight(line, "\r"), "S "))
+			if err != nil {
+				rec("bad RESULTS reply: " + line)
+				break
+			}
+			for range n {
+				res = append(res, p.next())
+			}
+			if len(res) < 2 {
+				if r := strings.TrimRight(p.next(), "\r"); r != "R" {
+					rec("expected R for the late result, got: " + r)
+					break
+				}
+			}
+		}
 		sort.Strings(res)
 		for _, r := range res {
 			rec(r)
