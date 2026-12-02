@@ -323,3 +323,30 @@ func TestErrTextSanitizesLikeBlahpd(t *testing.T) {
 		}
 	}
 }
+
+// The schedd refuses attribute values containing CR or LF, so status-ad
+// strings are flattened, without touching the backend's ad.
+func TestStatusAdForGridmanager(t *testing.T) {
+	ad := classad.New()
+	ad.InsertAttr("JobStatus", StatusHeld)
+	ad.InsertAttrString("HoldReason", "")
+	ad.InsertAttr("HoldReasonCode", 42)
+	ad.InsertAttrString("ExitReason", "one\ntwo\r\nthree\n")
+	ad.InsertAttrString("Note", "tab\tkept")
+	out := forGridmanager(ad)
+	for name, want := range map[string]string{
+		"HoldReason": "",
+		"ExitReason": "one two three",
+		"Note":       "tab\tkept",
+	} {
+		if got, _ := out.EvaluateAttrString(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if c, _ := out.EvaluateAttrInt("HoldReasonCode"); c != 42 {
+		t.Errorf("HoldReasonCode = %d", c)
+	}
+	if got, _ := ad.EvaluateAttrString("ExitReason"); got != "one\ntwo\r\nthree\n" {
+		t.Errorf("backend's ad modified: %q", got)
+	}
+}

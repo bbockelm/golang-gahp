@@ -182,7 +182,7 @@ func NewServer(b Backend, opts Options) *server.Server {
 			if !ok {
 				return []string{reqID, "1", "status ad has no JobStatus", "0", na}
 			}
-			return []string{reqID, "0", statusNoError, fmt.Sprint(st), ad.String()}
+			return []string{reqID, "0", statusNoError, fmt.Sprint(st), forGridmanager(ad).String()}
 		}))
 
 	s.RegisterAsync("BLAH_JOB_CANCEL", 2, guard("BLAH_JOB_CANCEL", fail3,
@@ -214,6 +214,27 @@ func NewServer(b Backend, opts Options) *server.Server {
 	return s
 }
 
+// forGridmanager returns the status ad as the gridmanager can use it,
+// without modifying the backend's ad:
+// a string attribute holding a carriage return or newline is flattened as
+// errText does. The gridmanager copies status attributes (HoldReason,
+// ExitReason, ...) into the job, and the schedd refuses any value
+// containing either (IsValidAttrValue), so the attribute would be lost.
+func forGridmanager(ad *classad.ClassAd) *classad.ClassAd {
+	out := classad.New()
+	for _, name := range ad.GetAttributes() {
+		if e, ok := ad.Lookup(name); ok {
+			out.InsertExpr(name, e)
+		}
+		if v, ok := ad.EvaluateAttrString(name); ok && strings.ContainsAny(v, "\r\n") {
+			v = strings.ReplaceAll(v, "\r", "")
+			v = strings.TrimSuffix(v, "\n")
+			out.InsertAttrString(name, strings.ReplaceAll(v, "\n", " "))
+		}
+	}
+	return out
+}
+
 func simple(reqID string, err error) []string {
 	if err != nil {
 		return []string{reqID, fmt.Sprint(codeOf(err)), errText(err)}
@@ -222,9 +243,10 @@ func simple(reqID string, err error) []string {
 }
 
 // MaxErrorText bounds an error message on a result line. The gridmanager
-// reads each argument into a fixed 500 KB buffer and ASSERTs if one is
-// longer, and it copies the message into HoldReason.
-const MaxErrorText = 2048
+// copies a submit error into a 1024-byte HoldReason buffer, keeping 1023
+// bytes; cutting here instead keeps whole UTF-8 characters and the "..."
+// marker.
+const MaxErrorText = 1023
 
 // errText flattens an error for a result line as blahpd's escape_spaces
 // does: carriage returns are dropped, a trailing newline is dropped, and a
