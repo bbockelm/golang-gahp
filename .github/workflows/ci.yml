@@ -32,3 +32,28 @@ jobs:
       - run: go test -race -count=1 ./...
       - name: Fuzz the wire format briefly
         run: go test -run=^$ -fuzz=FuzzSplitEscape -fuzztime=30s ./wire
+      # test/ is a separate module: the blahpd differential test
+      # (test/blahpd) and the real-gridmanager test (test/condor). Both
+      # need HTCondor, which ships blahpd, and skip without it.
+      - name: Install HTCondor
+        run: |
+          wget -qO - https://research.cs.wisc.edu/htcondor/repo/keys/HTCondor-25.x-Key | sudo gpg --dearmor -o /usr/share/keyrings/htcondor-archive-keyring.gpg
+          echo "deb [arch=amd64 signed-by=/usr/share/keyrings/htcondor-archive-keyring.gpg] http://research.cs.wisc.edu/htcondor/repo/ubuntu/25.x $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/htcondor.list
+          sudo apt-get update
+          sudo apt-get install -y condor
+          sudo systemctl stop condor || true
+      - name: Conformance tests (blahpd, condor_gridmanager)
+        working-directory: test
+        run: |
+          go vet ./...
+          go test -race -count=1 -v ./... 2>&1 | tee conformance.log
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Check that the conformance tests ran
+        working-directory: test
+        run: |
+          if grep -E -- '--- SKIP' conformance.log; then
+            echo "conformance tests skipped; HTCondor or blahpd missing" >&2
+            exit 1
+          fi
+          grep -q -- '--- PASS: TestRandomMessages' conformance.log
+          grep -q -- '--- PASS: TestGridmanagerReadsHostileStrings' conformance.log

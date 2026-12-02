@@ -6,6 +6,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  - package-ecosystem: gomod
+    directory: /test
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # test/ uses the parent module through a replace directive.
+      - dependency-name: github.com/bbockelm/golang-gahp
   - package-ecosystem: github-actions
     directory: /
     schedule:

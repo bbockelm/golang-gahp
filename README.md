@@ -17,8 +17,22 @@ srv := blah.NewServer(myBackend, blah.Options{})
 err := srv.Serve(ctx, os.Stdin, os.Stdout)
 ```
 
-The blah dialect's wire output is pinned byte-for-byte against the blahp's
-(`blah/blah_test.go`, `TestTranscript`).
+## Conformance
+
+The blah dialect is checked against the real thing, in a separate module
+under [`test/`](test/README.md):
+
+- `test/blahpd` runs the stock `blahpd` and golang-gahp side by side over a
+  fake batch system and compares their replies and their reading of job
+  ads, including randomized cases; the deliberate differences (mostly
+  blahpd bugs) are listed there.
+- `test/condor` runs golang-gahp under the real `condor_gridmanager` and
+  checks that hostile hold reasons, exit codes and signals reach the job
+  exactly.
+
+CI runs both against the HTCondor 25.x packages and fails if either is
+skipped. Locally, `hack/test-blahpd.sh` runs the first in the
+`htcondor/mini` image.
 
 ## License
 
