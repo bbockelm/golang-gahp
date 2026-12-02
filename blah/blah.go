@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/PelicanPlatform/classad/classad"
@@ -111,6 +112,15 @@ type Options struct {
 	// MaxConcurrent bounds commands in flight (blahp: max_threaded_cmds).
 	MaxConcurrent int
 	Logger        *slog.Logger
+
+	// StatusCacheTTL applies when the backend implements BulkStatuser: a
+	// status younger than this is answered from cache, and a stale one
+	// refreshes every polled job in one StatusMany call. 0 means
+	// DefaultStatusCacheTTL; negative disables the cache.
+	StatusCacheTTL time.Duration
+	// StatusMinInterval spaces bulk refreshes, so that jobs first polled
+	// one after another share a refresh. 0 means DefaultStatusMinInterval.
+	StatusMinInterval time.Duration
 }
 
 const noError = "No error"
@@ -134,6 +144,20 @@ func NewServer(b Backend, opts Options) *server.Server {
 	log := opts.Logger
 	if log == nil {
 		log = slog.Default()
+	}
+
+	status := b.Status
+	var cache *statusCache
+	if bulk, ok := b.(BulkStatuser); ok && opts.StatusCacheTTL >= 0 {
+		ttl, minInterval := opts.StatusCacheTTL, opts.StatusMinInterval
+		if ttl == 0 {
+			ttl = DefaultStatusCacheTTL
+		}
+		if minInterval <= 0 {
+			minInterval = DefaultStatusMinInterval
+		}
+		cache = newStatusCache(b, bulk, ttl, minInterval, log)
+		status = cache.status
 	}
 
 	// guard turns a panic into a well-formed failure line: the gridmanager
@@ -174,7 +198,7 @@ func NewServer(b Backend, opts Options) *server.Server {
 		func(reqID, msg string) []string { return []string{reqID, "1", msg, "0", na} },
 		func(ctx context.Context, args []string) []string {
 			reqID := args[1]
-			ad, err := b.Status(ctx, args[2])
+			ad, err := status(ctx, args[2])
 			if err != nil {
 				return []string{reqID, fmt.Sprint(codeOf(err)), errText(err), "0", na}
 			}
@@ -187,7 +211,11 @@ func NewServer(b Backend, opts Options) *server.Server {
 
 	s.RegisterAsync("BLAH_JOB_CANCEL", 2, guard("BLAH_JOB_CANCEL", fail3,
 		func(ctx context.Context, args []string) []string {
-			return simple(args[1], b.Cancel(ctx, args[2]))
+			err := b.Cancel(ctx, args[2])
+			if err == nil && cache != nil {
+				cache.forget(args[2])
+			}
+			return simple(args[1], err)
 		}))
 
 	s.RegisterAsync("BLAH_PING", 2, guard("BLAH_PING", fail3,
