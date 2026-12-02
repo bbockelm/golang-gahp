@@ -71,6 +71,12 @@ type Server struct {
 	// "E expected N parameters, M found".
 	WrongArgCountReply func(expected, found int) []string
 
+	// SplitRequest splits a request line (without its newline) into
+	// arguments. Default: wire.Split, the gridmanager's own reading of a
+	// line. Dialects whose reference server reads requests differently
+	// replace it.
+	SplitRequest func(line string) []string
+
 	Logger *slog.Logger
 
 	cmds map[string]*command
@@ -91,7 +97,7 @@ type Server struct {
 func New(version string) *Server {
 	s := &Server{Version: version, cmds: map[string]*command{}}
 	s.RegisterSync("COMMANDS", 0, s.cmdCommands)
-	s.RegisterSync("VERSION", 0, func([]string) []string { return []string{"S", s.Version} })
+	s.RegisterSync("VERSION", 0, nil) // handled inline: Version is pre-escaped
 	s.RegisterSync("RESULTS", 0, nil) // handled inline, needs the write lock
 	s.RegisterSync("QUIT", 0, nil)    // handled inline, ends Serve
 	s.RegisterSync("ASYNC_MODE_ON", 0, func([]string) []string {
@@ -249,8 +255,16 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	readErr := make(chan error, 1)
 	go func() {
 		r := wire.NewReader(in)
+		split := s.SplitRequest
+		if split == nil {
+			split = wire.Split
+		}
 		for {
-			args, err := r.ReadArgs()
+			line, err := r.ReadLine()
+			var args []string
+			if err == nil || (err == io.EOF && line != "") {
+				args = split(line)
+			}
 			if args != nil {
 				select {
 				case lines <- args:
@@ -306,6 +320,9 @@ func (s *Server) dispatch(ctx context.Context, args []string) error {
 	switch name {
 	case "RESULTS":
 		return s.cmdResults()
+	case "VERSION":
+		// Like the greeting, the version goes out verbatim.
+		return s.writeRaw("S " + s.Version + s.eol())
 	case "QUIT":
 		if err := s.writeRaw(s.encode([]string{"S", "Server exiting"})); err != nil {
 			return err

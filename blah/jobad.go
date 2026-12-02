@@ -47,8 +47,10 @@ func Environment(ad *classad.ClassAd) ([]EnvVar, error) {
 		if delim == "" {
 			delim = ";"
 		}
-		for _, t := range strings.Split(raw, delim[:1]) {
-			if t = strings.TrimSpace(t); t != "" {
+		// As Env::MergeFromV1Raw: entries end at the delimiter or a
+		// newline, and only leading whitespace is stripped.
+		for _, t := range strings.FieldsFunc(raw, func(r rune) bool { return r == rune(delim[0]) || r == '\n' }) {
+			if t = strings.TrimLeft(t, " \t\n\r"); t != "" {
 				toks = append(toks, t)
 			}
 		}
@@ -157,10 +159,31 @@ func Remaps(s string) map[string]string {
 	return out
 }
 
-// Resolve joins p onto iwd unless p is already absolute.
+// Resolve joins p onto iwd unless p is already absolute or is a URL
+// (scheme://...), which is returned unchanged.
 func Resolve(iwd, p string) string {
-	if p == "" || path.IsAbs(p) {
+	if p == "" || path.IsAbs(p) || IsURL(p) {
 		return p
 	}
 	return path.Join(iwd, p)
+}
+
+// IsURL reports whether p looks like scheme://..., as HTCondor's
+// IsUrl does: a scheme of letters, digits, '+', '-' or '.', starting with
+// a letter, then "://" and at least one more byte.
+func IsURL(p string) bool {
+	i := strings.Index(p, "://")
+	if i <= 0 || len(p) == i+3 {
+		return false
+	}
+	for j := 0; j < i; j++ {
+		c := p[j]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+		case j > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
+		default:
+			return false
+		}
+	}
+	return true
 }

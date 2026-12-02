@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -102,7 +103,7 @@ func TestTranscript(t *testing.T) {
 	s.expect("S ASYNC_MODE_OFF ASYNC_MODE_ON BLAH_JOB_CANCEL BLAH_JOB_STATUS BLAH_JOB_SUBMIT BLAH_PING COMMANDS QUIT RESULTS VERSION")
 
 	s.send("VERSION")
-	s.expect(`S $GahpVersion:\ 1.8.0\ Mar\ 31\ 2008\ INFN\\\ blahpd\\\ (poly,new_esc_format)\ $`)
+	s.expect(`S $GahpVersion: 1.8.0 Mar 31 2008 INFN\ blahpd\ (poly,new_esc_format) $`)
 
 	s.send("CONDOR_VERSION $CondorVersion:\\ 25.0.0\\ $")
 	s.expect(`E Unknown\ command`)
@@ -156,7 +157,7 @@ func TestTranscript(t *testing.T) {
 	s.expect("R")
 	s.send("RESULTS")
 	s.expect("S 1")
-	s.expect(`6 0 No\ error 4 [BatchJobId\ =\ "1";\ ExitCode\ =\ 3;\ JobStatus\ =\ 4]`)
+	s.expect(`6 0 No\ Error 4 [BatchJobId\ =\ "1";\ ExitCode\ =\ 3;\ JobStatus\ =\ 4]`)
 
 	s.send(`BLAH_JOB_STATUS 7 bogus`)
 	s.expect("S")
@@ -281,4 +282,44 @@ func TestErrorTextIsCapped(t *testing.T) {
 		t.Fatalf("error length %d: %v", len(be.Msg), err)
 	}
 	_ = gc.Close()
+}
+
+// SplitRequest follows blahpd's parse_command on what the gridmanager
+// sends (escapeGahpString) and on the malformed input blahpd tolerates.
+func TestSplitRequest(t *testing.T) {
+	for _, c := range []struct {
+		line string
+		want []string
+	}{
+		{`BLAH_PING 2 lrms`, []string{"BLAH_PING", "2", "lrms"}},
+		{`BLAH_PING  2   lrms `, []string{"BLAH_PING", "2", "lrms"}}, // runs of spaces
+		{"BLAH_PING 2 lrms\r", []string{"BLAH_PING", "2", "lrms"}},
+		{`A a\ b c\\d`, []string{"A", "a b", `c\d`}},
+		{`A \t\"x\"`, []string{"A", `\t\"x\"`}}, // other escapes keep the backslash
+		{"A a\\\r\\\nb", []string{"A", "a\r\nb"}},
+		{`A a\\ b`, []string{"A", `a\`, "b"}}, // blahpd joins these (a bug)
+		{`A x\`, []string{"A", `x\`}},
+		{"", nil},
+		{"   ", nil},
+	} {
+		if got := SplitRequest(c.line); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("SplitRequest(%q) = %q, want %q", c.line, got, c.want)
+		}
+	}
+}
+
+func TestErrTextSanitizesLikeBlahpd(t *testing.T) {
+	for in, want := range map[string]string{
+		"failed\n":            "failed",
+		"a\r\nb":              "a b",
+		"tab\there":           "tab here",
+		`back\slash "q"`:      `back\slash "q"`,
+		"":                    "Unknown error",
+		"two\n\n":             "two ",
+		"multi\nline\ntext\n": "multi line text",
+	} {
+		if got := errText(errors.New(in)); got != want {
+			t.Errorf("errText(%q) = %q, want %q", in, got, want)
+		}
+	}
 }

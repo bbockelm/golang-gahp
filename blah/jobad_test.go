@@ -57,3 +57,37 @@ func TestStringList(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestResolveLeavesURLs(t *testing.T) {
+	for p, want := range map[string]string{
+		"a/b":                   "/iwd/a/b",
+		"/abs":                  "/abs",
+		"https://example.org/x": "https://example.org/x",
+		"osdf:///ospool/ap40/x": "osdf:///ospool/ap40/x",
+		"chtc+https://h/x":      "chtc+https://h/x",
+		"1http://h/x":           "/iwd/1http:/h/x", // a scheme starts with a letter
+		"http://":               "/iwd/http:",      // nothing after ://
+		"dir/with://inside":     "/iwd/dir/with:/inside",
+	} {
+		if got := Resolve("/iwd", p); got != want {
+			t.Errorf("Resolve(%q) = %q, want %q", p, got, want)
+		}
+	}
+}
+
+// V1 Env as Env::MergeFromV1Raw reads it: entries end at the delimiter or
+// a newline, and only leading whitespace is stripped.
+func TestEnvironmentV1(t *testing.T) {
+	ad, err := classad.Parse(`[ Env = " A=1 ;B=x y\nC=3;;D=" ]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := Environment(ad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []EnvVar{{"A", "1 "}, {"B", "x y"}, {"C", "3"}, {"D", ""}}
+	if !reflect.DeepEqual(env, want) {
+		t.Fatalf("got %q, want %q", env, want)
+	}
+}

@@ -114,6 +114,10 @@ type Options struct {
 }
 
 const noError = "No error"
+
+// statusNoError is BLAH_JOB_STATUS's success text; blahpd capitalizes it
+// there and only there.
+const statusNoError = "No Error"
 const na = "N/A"
 
 // NewServer returns a GAHP server that speaks the blahp dialect to b.
@@ -124,6 +128,7 @@ func NewServer(b Backend, opts Options) *server.Server {
 	}
 	s := server.New(v)
 	s.LineEnding = "\r\n"
+	s.SplitRequest = SplitRequest
 	s.MaxConcurrent = opts.MaxConcurrent
 	s.Logger = opts.Logger
 	log := opts.Logger
@@ -177,7 +182,7 @@ func NewServer(b Backend, opts Options) *server.Server {
 			if !ok {
 				return []string{reqID, "1", "status ad has no JobStatus", "0", na}
 			}
-			return []string{reqID, "0", noError, fmt.Sprint(st), ad.String()}
+			return []string{reqID, "0", statusNoError, fmt.Sprint(st), ad.String()}
 		}))
 
 	s.RegisterAsync("BLAH_JOB_CANCEL", 2, guard("BLAH_JOB_CANCEL", fail3,
@@ -221,14 +226,63 @@ func simple(reqID string, err error) []string {
 // longer, and it copies the message into HoldReason.
 const MaxErrorText = 2048
 
-// errText flattens an error for a result line: no newlines (HoldReason
-// cannot hold them) and at most MaxErrorText bytes.
+// errText flattens an error for a result line as blahpd's escape_spaces
+// does: carriage returns are dropped, a trailing newline is dropped, and a
+// tab becomes a space. A newline inside the text becomes a space (blahpd
+// writes '-'). The result is at most MaxErrorText bytes.
 func errText(err error) string {
-	s := strings.NewReplacer("\r", " ", "\n", " ").Replace(err.Error())
+	s := strings.ReplaceAll(err.Error(), "\r", "")
+	s = strings.TrimSuffix(s, "\n")
+	s = strings.NewReplacer("\n", " ", "\t", " ").Replace(s)
 	if s == "" {
 		return "Unknown error"
 	}
 	return Truncate(s, MaxErrorText)
+}
+
+// SplitRequest splits a request line as blahpd does (parse_command and
+// unescape_special_chars): arguments are separated by runs of spaces, so
+// there are no empty arguments, and a backslash escapes only a space,
+// backslash, carriage return or newline; before any other byte it is kept.
+// Unlike blahpd, an escaped backslash at the end of an argument does not
+// escape the space after it.
+func SplitRequest(line string) []string {
+	var (
+		args []string
+		cur  strings.Builder
+		have bool
+	)
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		switch {
+		case c == '\\' && i+1 < len(line):
+			switch n := line[i+1]; n {
+			case ' ', '\\', '\r', '\n':
+				cur.WriteByte(n)
+			default:
+				cur.WriteByte('\\')
+				cur.WriteByte(n)
+			}
+			i++
+			have = true
+		case c == ' ':
+			if have {
+				args = append(args, cur.String())
+				cur.Reset()
+				have = false
+			}
+		case c == '\r':
+			// The gridmanager ends lines with CRLF; blahpd treats a bare CR
+			// as the end of a command. Here it is dropped.
+		default:
+			cur.WriteByte(c)
+			have = true
+		}
+	}
+	if have {
+		args = append(args, cur.String())
+	}
+	return args
 }
 
 // Truncate shortens s to at most n bytes, marking the cut.
