@@ -118,10 +118,19 @@ type Options struct {
 	// refreshes every polled job in one StatusMany call. 0 means
 	// DefaultStatusCacheTTL; negative disables the cache.
 	StatusCacheTTL time.Duration
+	// CommandTimeout bounds each command (its context is cancelled after
+	// it). The gridmanager gives up on a command after
+	// GRIDMANAGER_GAHP_CALL_TIMEOUT (300 s), so a later answer is unused.
+	// 0 means DefaultCommandTimeout; negative means no limit.
+	CommandTimeout time.Duration
 	// StatusMinInterval spaces bulk refreshes, so that jobs first polled
 	// one after another share a refresh. 0 means DefaultStatusMinInterval.
 	StatusMinInterval time.Duration
 }
+
+// DefaultCommandTimeout is Options.CommandTimeout's default: a little
+// over the gridmanager's own 300 s call timeout.
+const DefaultCommandTimeout = 330 * time.Second
 
 const noError = "No error"
 
@@ -140,6 +149,12 @@ func NewServer(b Backend, opts Options) *server.Server {
 	s.LineEnding = "\r\n"
 	s.SplitRequest = SplitRequest
 	s.MaxConcurrent = opts.MaxConcurrent
+	switch {
+	case opts.CommandTimeout == 0:
+		s.CommandTimeout = DefaultCommandTimeout
+	case opts.CommandTimeout > 0:
+		s.CommandTimeout = opts.CommandTimeout
+	}
 	s.Logger = opts.Logger
 	log := opts.Logger
 	if log == nil {

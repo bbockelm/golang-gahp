@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bbockelm/golang-gahp/wire"
 )
@@ -76,6 +77,11 @@ type Server struct {
 	// line. Dialects whose reference server reads requests differently
 	// replace it.
 	SplitRequest func(line string) []string
+
+	// CommandTimeout bounds each asynchronous command: its context is
+	// cancelled after this long, so a backend call that hangs releases
+	// its MaxConcurrent slot. Zero means no limit.
+	CommandTimeout time.Duration
 
 	Logger *slog.Logger
 
@@ -298,7 +304,7 @@ func (s *Server) dispatch(ctx context.Context, args []string) error {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "") {
 		return nil
 	}
-	log.Debug("gahp request", "args", args)
+	log.Debug("gahp request", "args", redactAds(args))
 	name := strings.ToUpper(args[0])
 	c, ok := s.cmds[name]
 	if !ok {
@@ -358,9 +364,27 @@ func (s *Server) dispatch(ctx context.Context, args []string) error {
 				log.Error("async handler panicked", "cmd", name, "panic", r)
 			}
 		}()
-		res := c.async(ctx, args)
+		cctx := ctx
+		if s.CommandTimeout > 0 {
+			var cancel context.CancelFunc
+			cctx, cancel = context.WithTimeout(ctx, s.CommandTimeout)
+			defer cancel()
+		}
+		res := c.async(cctx, args)
 		log.Debug("gahp result", "cmd", name, "lines", res)
 		s.Enqueue(res...)
 	}()
 	return nil
+}
+
+// redactAds replaces arguments that are ClassAds (a submit ad carries the
+// job's environment, which may hold secrets) with their size, for logs.
+func redactAds(args []string) []string {
+	out := append([]string(nil), args...)
+	for i, a := range out {
+		if strings.HasPrefix(strings.TrimSpace(a), "[") {
+			out[i] = fmt.Sprintf("<ClassAd, %d bytes>", len(a))
+		}
+	}
+	return out
 }
