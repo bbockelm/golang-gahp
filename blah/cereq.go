@@ -32,7 +32,7 @@ func CERequirements(ad *classad.ClassAd) map[string]classad.Value {
 		case "&&":
 			walk(b.Left)
 			walk(b.Right)
-		case "==", "=?=":
+		case "==", "=?=", "is": // the parser spells =?= as "is"
 			ref, ok := b.Left.(*ast.AttributeReference)
 			if !ok {
 				return
