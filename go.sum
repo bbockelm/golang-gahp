@@ -1,4 +1,4 @@
-github.com/PelicanPlatform/classad v0.46.1 h1:R7GDBnOq/bm9CeSdec3dvhT9VBcSxxJPl0F1FfxBj2Y=
-github.com/PelicanPlatform/classad v0.46.1/go.mod h1:PEBQZp1N+KqUcAPMWhHqdCq+P5OSEYT2V14SeiXVM04=
+github.com/PelicanPlatform/classad v0.47.2 h1:NiaCWvmd7AqAR/lx2Ay7LDTLD9Y19RBvIwBwGGK0t6U=
+github.com/PelicanPlatform/classad v0.47.2/go.mod h1:PEBQZp1N+KqUcAPMWhHqdCq+P5OSEYT2V14SeiXVM04=
 golang.org/x/time v0.16.0 h1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=
 golang.org/x/time v0.16.0/go.mod h1:rVKOqvZeKvrDKTQiAHJ7wmwP0RzleSphoEA9RcdLA0s=
